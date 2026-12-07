@@ -105,11 +105,10 @@ sub initPlugin {
 		# AudioMuse multi-server (v3.0+): the AudioMuse name of this Lyrion
 		# server. Blank = AudioMuse's default server.
 		server_name          => '',
-		# Run AudioMuse's "Align music servers" when a Lyrion scan renumbers
-		# every track (Clear library and rescan). See Align.pm.
+		# Run AudioMuse's "Align music servers" after every Lyrion scan that
+		# changed the library. See Align.pm.
 		align_after_rescan   => 1,
-		align_id_range       => '',    # "min-max" track ids after the last scan
-		align_id_sample      => '',    # "id:urlhash,..." of a few tracks, same moment
+		align_scan_time      => '',    # Lyrion's last scan time when last compared
 		align_pending        => 0,     # an align request still to be sent
 		# --- Mix filters (ideas from CDrummond's AudioMuse Mixer) ---
 		mix_no_repeat_artist => 10,    # no same artist within N tracks
@@ -360,7 +359,7 @@ sub initPlugin {
 	# A rescan renumbers artists / albums / genres: re-resolve the filters.
 	Slim::Control::Request::subscribe(sub { Plugins::AudioMuseAI::Mix::resetCaches() },
 		[['rescan'], ['done']]);
-	# A rescan that renumbers every track: have AudioMuse re-map them.
+	# A rescan that changed the library: have AudioMuse re-map its tracks.
 	Plugins::AudioMuseAI::Align::init();
 
 	# --- Native "Don't Stop The Music" providers (issue #2) ----------------

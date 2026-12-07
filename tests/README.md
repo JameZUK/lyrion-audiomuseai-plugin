@@ -25,9 +25,9 @@ tests/
 │                  the Lyrion server's address, other hosts unchanged
 ├── 10-version.pl  Album Creation / Hyperbolic on an AudioMuse-AI too old
 │                  for them: says which version they need (issue #11)
-├── 11-align.pl    A scan that renumbers every track asks AudioMuse-AI to
-│                  "Align music servers"; normal and aborted scans don't;
-│                  new database; retries
+├── 11-align.pl    A scan that changed the library asks AudioMuse-AI to
+│                  "Align music servers"; unchanged and aborted scans
+│                  don't; retries
 ├── 06-lms-e2e.py  MANUAL: drives a real player on a real Lyrion with the
 │                  plugin installed (muted; state saved and restored) —
 │                  every menu/generator + 8 long auto-extend runs, checks
