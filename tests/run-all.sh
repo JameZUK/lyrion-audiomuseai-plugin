@@ -49,6 +49,9 @@ run '09-weblink   (Open Music Map link: loopback host -> server address)' \
 run '10-version   (features too new for the AudioMuse-AI version)' \
     "PERL5LIB='$STUBS' perl '$HERE/10-version.pl'"
 
+run '11-align     (Align music servers after a full Lyrion rescan)' \
+    "PERL5LIB='$STUBS' perl '$HERE/11-align.pl'"
+
 run '04-live    (against $AUDIOMUSE_URL — skipped if no token)' \
     "bash '$HERE/04-live.sh'"
 

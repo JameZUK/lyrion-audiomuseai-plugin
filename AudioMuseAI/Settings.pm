@@ -20,7 +20,7 @@ sub prefs {
 	return ($prefs, qw(
 		url token default_count dstm_enabled
 		save_playlist_format auto_save_instant auto_save_mood
-		auto_save_album server_name
+		auto_save_album server_name align_after_rescan
 		mix_no_repeat_artist mix_no_repeat_album mix_min_duration mix_max_duration
 		mix_filter_xmas mix_exclude_artists mix_exclude_albums mix_filter_genres
 		mix_genre_groups mix_use_track_genre mix_match_all_genres mix_shuffle

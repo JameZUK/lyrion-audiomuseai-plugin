@@ -112,6 +112,14 @@ document.addEventListener('DOMContentLoaded', function () {
 </div>
 
 <div class="prefsLine">
+	<div class="prefsLabel">[% "PLUGIN_AUDIOMUSEAI_ALIGN_AFTER_RESCAN" | string %]</div>
+	<div class="prefsDesc">[% "PLUGIN_AUDIOMUSEAI_ALIGN_AFTER_RESCAN_DESC" | string %]</div>
+	<div class="prefsValue">
+		<input type="checkbox" name="pref_align_after_rescan" value="1" [% IF prefs.align_after_rescan %]checked="checked"[% END %] />
+	</div>
+</div>
+
+<div class="prefsLine">
 	<div class="prefsLabel">[% "PLUGIN_AUDIOMUSEAI_DEFAULT_COUNT" | string %]</div>
 	<div class="prefsDesc">[% "PLUGIN_AUDIOMUSEAI_DEFAULT_COUNT_DESC" | string %]</div>
 	<div class="prefsValue">

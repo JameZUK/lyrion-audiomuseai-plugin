@@ -519,6 +519,12 @@ PLUGIN_AUDIOMUSEAI_SERVER_NAME
 PLUGIN_AUDIOMUSEAI_SERVER_NAME_DESC
 	EN	Only needed if your AudioMuse-AI (v3.0+) has several music servers configured and this Lyrion server is NOT its default: enter the server's name exactly as shown in AudioMuse's setup page. Leave blank otherwise.
 
+PLUGIN_AUDIOMUSEAI_ALIGN_AFTER_RESCAN
+	EN	Align AudioMuse-AI after a full rescan
+
+PLUGIN_AUDIOMUSEAI_ALIGN_AFTER_RESCAN_DESC
+	EN	"Clear library and rescan everything" gives every Lyrion track a new id, so AudioMuse-AI no longer recognises any of them, and its next analysis downloads and fingerprints the whole library again. With this on, the plugin asks AudioMuse-AI to run "Align music servers" when a scan ends like that. AudioMuse-AI then re-matches the tracks by tags and paths in a minute or two, without downloading anything. Normal scans for new and changed files keep the ids and send nothing.
+
 PLUGIN_AUDIOMUSEAI_WEB_NO_PLAYER
 	EN	Select a player first (player list at the top right), then try again.
 
