@@ -13,6 +13,7 @@ use Slim::Utils::Strings qw(string cstring);
 use Slim::Utils::Timers;
 
 use Plugins::AudioMuseAI::API;
+use Plugins::AudioMuseAI::Align;
 use Plugins::AudioMuseAI::Mix;
 use Plugins::AudioMuseAI::ProtocolHandler;
 use Slim::Player::ProtocolHandlers;
@@ -104,6 +105,11 @@ sub initPlugin {
 		# AudioMuse multi-server (v3.0+): the AudioMuse name of this Lyrion
 		# server. Blank = AudioMuse's default server.
 		server_name          => '',
+		# Run AudioMuse's "Align music servers" after every Lyrion scan that
+		# changed the library. See Align.pm.
+		align_after_rescan   => 1,
+		align_scan_time      => '',    # Lyrion's last scan time when last compared
+		align_pending        => 0,     # an align request still to be sent
 		# --- Mix filters (ideas from CDrummond's AudioMuse Mixer) ---
 		mix_no_repeat_artist => 10,    # no same artist within N tracks
 		mix_no_repeat_album  => 20,    # no same album within N tracks
@@ -353,6 +359,8 @@ sub initPlugin {
 	# A rescan renumbers artists / albums / genres: re-resolve the filters.
 	Slim::Control::Request::subscribe(sub { Plugins::AudioMuseAI::Mix::resetCaches() },
 		[['rescan'], ['done']]);
+	# A rescan that changed the library: have AudioMuse re-map its tracks.
+	Plugins::AudioMuseAI::Align::init();
 
 	# --- Native "Don't Stop The Music" providers (issue #2) ----------------
 	# Surface AudioMuse-AI in LMS's per-player "Don't Stop The Music"
@@ -465,6 +473,7 @@ sub _objInfoItem {
 
 sub shutdownPlugin {
 	Slim::Control::Request::unsubscribe(\&_onNewSong);
+	Plugins::AudioMuseAI::Align::shutdown();
 	for my $t (@_timers) {
 		Slim::Utils::Timers::killSpecific(@$t);
 	}

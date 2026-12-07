@@ -235,6 +235,14 @@ sub cancel_all_tasks {
 		$cb_ok, $cb_err, TIMEOUT_FAST);
 }
 
+# AudioMuse-AI v3 "Align music servers": re-match every music server's current
+# tracks to the analysed songs by tags and paths, without downloading
+# anything. Queues a task; the reply is {enqueued: true, task_id: ...}.
+sub align_servers {
+	my ($cb_ok, $cb_err) = @_;
+	_post('/api/servers/align', {}, $cb_ok, $cb_err, TIMEOUT_FAST);
+}
+
 sub active_tasks {
 	my ($cb_ok, $cb_err) = @_;
 	# 5s cache so the top-menu status header and inline error-with-status
