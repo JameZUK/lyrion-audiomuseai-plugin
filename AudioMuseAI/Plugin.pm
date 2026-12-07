@@ -109,6 +109,7 @@ sub initPlugin {
 		# every track (Clear library and rescan). See Align.pm.
 		align_after_rescan   => 1,
 		align_id_range       => '',    # "min-max" track ids after the last scan
+		align_id_sample      => '',    # "id:urlhash,..." of a few tracks, same moment
 		align_pending        => 0,     # an align request still to be sent
 		# --- Mix filters (ideas from CDrummond's AudioMuse Mixer) ---
 		mix_no_repeat_artist => 10,    # no same artist within N tracks

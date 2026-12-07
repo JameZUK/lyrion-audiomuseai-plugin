@@ -13,6 +13,16 @@ package Plugins::AudioMuseAI::Align;
 #
 # A normal "look for new and changed" scan keeps the ids, so the old and new
 # id ranges overlap and nothing is sent.
+#
+# A new database (library.db deleted, cache folder cleared) starts again at
+# id 1, and so did the old one unless it had been wiped before: the ranges
+# overlap although the ids now belong to other files. So a few tracks spread
+# over the library are remembered too (id and url hash), and the library also
+# counts as renumbered when fewer than half of them still have their id.
+#
+# Lyrion sends 'rescan done' for an aborted or crashed scan as well. Aligning
+# a half-built library would leave the rest of it unmatched for good, so
+# nothing is compared until a scan has run to its end.
 
 use strict;
 use warnings;
@@ -32,6 +42,8 @@ use constant {
 	# Retry a failed align request this often, this many times in all.
 	RETRY_DELAY   => 600,
 	MAX_TRIES     => 6,
+	# How many tracks to remember for the new-database check.
+	SAMPLES       => 16,
 };
 
 my $log   = logger('plugin.audiomuseai');
@@ -75,6 +87,61 @@ sub renumbered {
 	return ($new->[0] > $old->[1] || $new->[1] < $old->[0]) ? 1 : 0;
 }
 
+# { id => url hash } of up to SAMPLES local tracks spread evenly over the id
+# range, or undef when the library can't be read.
+sub trackSample {
+	my $range = shift or return;
+	my ($min, $max) = @$range;
+	my %sample;
+	eval {
+		my $sth = Slim::Schema->dbh->prepare_cached(
+			'SELECT id, urlmd5 FROM tracks WHERE audio = 1 AND (remote IS NULL OR remote = 0) '
+			. 'AND id >= ? ORDER BY id LIMIT 1');
+		for my $i (0 .. SAMPLES - 1) {
+			$sth->execute($min + int(($max - $min) * $i / (SAMPLES - 1)));
+			my ($id, $md5) = $sth->fetchrow_array;
+			$sth->finish;
+			$sample{$id} = $md5 if defined $id && defined $md5 && $md5 =~ /\A[0-9a-f]+\z/i;
+		}
+	};
+	if ($@) {
+		$log->warn("Could not read sample tracks: $@");
+		return;
+	}
+	return \%sample;
+}
+
+# How many of the remembered tracks still have the same id, or undef when
+# the library can't be read.
+sub tracksKept {
+	my $sample = shift;
+	my @ids = grep { /\A\d+\z/ } keys %{ $sample || {} } or return 0;
+	my $kept = 0;
+	eval {
+		my $rows = Slim::Schema->dbh->selectall_arrayref(
+			'SELECT id, urlmd5 FROM tracks WHERE id IN (' . join(',', @ids) . ')');
+		$kept = grep { lc($sample->{ $_->[0] } // '') eq lc($_->[1] // '') } @$rows;
+	};
+	if ($@) {
+		$log->warn("Could not look up the sample tracks: $@");
+		return;
+	}
+	return $kept;
+}
+
+# True when fewer than half of the remembered tracks kept their id: the ids
+# were handed out again (a new database), whatever the ranges say.
+sub rebuilt {
+	my ($total, $kept) = @_;
+	return 0 unless $total && defined $kept;
+	return $kept * 2 < $total ? 1 : 0;
+}
+
+sub _parseSample {
+	my $s = shift // '';
+	return { map { /\A(\d+):([0-9a-f]+)\z/i ? ($1 => $2) : () } split /,/, $s };
+}
+
 sub _parseRange {
 	my $s = shift // '';
 	return $s =~ /\A(\d+)-(\d+)\z/ ? [ $1 + 0, $2 + 0 ] : undef;
@@ -93,20 +160,35 @@ sub _startupCheck {
 }
 
 sub _onRescanDone {
+	# An aborted scan sends 'rescan done' while the scanner is still
+	# winding down.
+	return if Slim::Music::Import->stillScanning;
 	_check();
 }
 
 # Compare the library's id range with the one saved after the last scan, save
 # the new one, and align if the library was renumbered.
 sub _check {
+	# A wipe zeroes the last scan time and only a scan that ran to its end
+	# sets it again: an aborted or crashed wipe leaves a partial library,
+	# which the scan that completes it will compare.
+	return unless Slim::Music::Import->lastScanTime;
+
 	my $new = trackIdRange() or return;   # empty library: keep the old range
 	my $old = _parseRange($prefs->get('align_id_range'));
-	$prefs->set('align_id_range', "$new->[0]-$new->[1]");
+	my $oldSample = _parseSample($prefs->get('align_id_sample'));
+	my $total = scalar keys %$oldSample;
+	my $kept  = $total ? tracksKept($oldSample) : undef;
 
-	return unless renumbered($old, $new);
+	$prefs->set('align_id_range', "$new->[0]-$new->[1]");
+	my $sample = trackSample($new) || {};
+	$prefs->set('align_id_sample', join(',', map { "$_:$sample->{$_}" } sort { $a <=> $b } keys %$sample));
+
+	return unless renumbered($old, $new) || ($old && rebuilt($total, $kept));
 
 	my $was = "$old->[0]-$old->[1]";
 	my $now = "$new->[0]-$new->[1]";
+	$now .= ", $kept of $total checked tracks kept their id" if defined $kept;
 	unless ($prefs->get('align_after_rescan')) {
 		$log->info("Lyrion renumbered its tracks (ids $was -> $now). Not aligning AudioMuse-AI: "
 			. "the setting is off. Run 'Align music servers' in AudioMuse-AI yourself.");

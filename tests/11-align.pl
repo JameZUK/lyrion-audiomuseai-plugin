@@ -34,12 +34,53 @@ my $posts  = \@Slim::Networking::SimpleAsyncHTTP::captured_posts;
 my $timers = \@Slim::Utils::Timers::timers;
 my $OK     = '{"enqueued": true, "task_id": "t-1"}';
 
+# --- the real database reads, on an in-memory SQLite (skipped without it) ---
+if (eval { require DBI; require DBD::SQLite; 1 }) {
+    my $dbh = DBI->connect('dbi:SQLite:dbname=:memory:', '', '', { RaiseError => 1, PrintError => 0 });
+    $dbh->do('CREATE TABLE tracks (id INTEGER PRIMARY KEY, urlmd5 TEXT, audio INTEGER, remote INTEGER)');
+    my $ins = $dbh->prepare('INSERT INTO tracks VALUES (?, ?, ?, ?)');
+    $ins->execute($_, sprintf('%032x', $_), 1, 0) for 101 .. 200;
+    $ins->execute(100, 'ffff', 1, 1);       # a radio stream
+    $ins->execute(201, 'eeee', 0, undef);   # a folder
+    local $Slim::Schema::dbh = $dbh;
+
+    my $r = Plugins::AudioMuseAI::Align::trackIdRange();
+    check('db: id range',          "$r->[0]-$r->[1]", '100-200');
+    my $s = Plugins::AudioMuseAI::Align::trackSample($r);
+    my @ids = sort { $a <=> $b } keys %$s;
+    check('db: sample size',       scalar @ids, Plugins::AudioMuseAI::Align::SAMPLES());
+    check('db: sample starts at the first local track', $ids[0], 101);
+    check('db: sample ends at the last track', $ids[-1], 200);
+    check('db: sample holds url hashes', $s->{200}, sprintf('%032x', 200));
+    check('db: all kept',          Plugins::AudioMuseAI::Align::tracksKept($s), scalar @ids);
+    $dbh->do('DELETE FROM tracks WHERE id = ?', undef, $ids[1]);
+    $dbh->do("UPDATE tracks SET urlmd5 = 'abcd' WHERE id = ?", undef, $ids[2]);
+    check('db: one gone, one changed', Plugins::AudioMuseAI::Align::tracksKept($s), @ids - 2);
+    check('db: nothing remembered', Plugins::AudioMuseAI::Align::tracksKept({}), 0);
+    $dbh->do('DELETE FROM tracks');
+    check('db: empty library',     Plugins::AudioMuseAI::Align::trackIdRange(), undef);
+} else {
+    print "SKIP  database reads (no DBD::SQLite)\n";
+}
+
 # The library's id range as the next comparison will see it.
 my $range;
 *Plugins::AudioMuseAI::Align::trackIdRange = sub { return $range };
 
+# The library's tracks (id => url hash) for the new-database check. The real
+# trackSample() picks a few of them; here it returns them all.
+my %lib;
+*Plugins::AudioMuseAI::Align::trackSample = sub { return { %lib } };
+*Plugins::AudioMuseAI::Align::tracksKept  = sub {
+    my $s = shift;
+    return scalar grep { ($lib{$_} // '') eq $s->{$_} } keys %$s;
+};
+
 sub reset_all {
     my (%o) = @_;
+    %lib = %{ $o{lib} // {} };
+    $prefs->set('align_id_sample', $o{sample} // '');
+    $Slim::Music::Import::lastScanTime = 1700000000;
     Slim::Networking::SimpleAsyncHTTP::reset_captures();
     $Slim::Networking::SimpleAsyncHTTP::next_response_body = $o{reply} // $OK;
     @$timers = ();
@@ -94,6 +135,61 @@ check('wipe: not pending',     $prefs->get('align_pending'), 0);
 check('wipe: no retry',        retry_timers(), 0);
 Plugins::AudioMuseAI::Align::_onRescanDone();
 check('next scan: no 2nd POST', scalar @$posts, 1);
+
+# --- rebuilt(): fewer than half of the remembered tracks kept their id ---
+check('all kept',              $A->can('rebuilt')->(16, 16),    0);
+check('half kept',             $A->can('rebuilt')->(16, 8),     0);
+check('under half kept',       $A->can('rebuilt')->(16, 7),     1);
+check('none kept',             $A->can('rebuilt')->(16, 0),     1);
+check('nothing remembered',    $A->can('rebuilt')->(0, 0),      0);
+check('library unreadable',    $A->can('rebuilt')->(16, undef), 0);
+
+# --- a normal scan remembers a few tracks ---
+reset_all(saved => '1-3', now => [1, 4], sample => '1:aa,2:bb,3:cc',
+    lib => { 1 => 'aa', 2 => 'bb', 3 => 'cc', 4 => 'dd' });
+Plugins::AudioMuseAI::Align::_onRescanDone();
+check('sample kept: no POST',  scalar @$posts, 0);
+check('sample kept: saved',    $prefs->get('align_id_sample'), '1:aa,2:bb,3:cc,4:dd');
+
+# --- new database: ids start at 1 again, the ranges overlap, but the ids
+#     now belong to other files ---
+reset_all(saved => '1-4', now => [1, 4], sample => '1:aa,2:bb,3:cc,4:dd',
+    lib => { 1 => 'cc', 2 => 'dd', 3 => 'aa', 4 => 'bb' });
+Plugins::AudioMuseAI::Align::_onRescanDone();
+check('new database: one POST', scalar @$posts, 1);
+check('new database: sample saved', $prefs->get('align_id_sample'), '1:cc,2:dd,3:aa,4:bb');
+Plugins::AudioMuseAI::Align::_onRescanDone();
+check('new database: no 2nd POST', scalar @$posts, 1);
+
+# --- new database that gave every file its old id again: nothing to do ---
+reset_all(saved => '1-4', now => [1, 4], sample => '1:aa,2:bb,3:cc,4:dd',
+    lib => { 1 => 'aa', 2 => 'bb', 3 => 'cc', 4 => 'dd' });
+Plugins::AudioMuseAI::Align::_onRescanDone();
+check('same ids again: no POST', scalar @$posts, 0);
+
+# --- aborted or crashed wipe: 'rescan done' with a partial library. Nothing
+#     is compared or saved; the scan that completes it aligns ---
+reset_all(saved => '100-200', now => [300, 330]);
+$Slim::Music::Import::lastScanTime = 0;
+Plugins::AudioMuseAI::Align::_onRescanDone();
+check('aborted wipe: no POST', scalar @$posts, 0);
+check('aborted wipe: range kept', $prefs->get('align_id_range'), '100-200');
+Plugins::AudioMuseAI::Align::_startupCheck();
+check('aborted wipe, restart: no POST', scalar @$posts, 0);
+$Slim::Music::Import::lastScanTime = 1700000000;
+$range = [300, 400];
+Plugins::AudioMuseAI::Align::_onRescanDone();
+check('completing scan: one POST', scalar @$posts, 1);
+check('completing scan: range saved', $prefs->get('align_id_range'), '300-400');
+
+# --- 'rescan done' sent on abort while the scanner is still running ---
+reset_all(saved => '100-200', now => [300, 330]);
+{
+    local $Slim::Music::Import::scanning = 'SETUP_WIPEDB';
+    Plugins::AudioMuseAI::Align::_onRescanDone();
+}
+check('done while scanning: no POST', scalar @$posts, 0);
+check('done while scanning: range kept', $prefs->get('align_id_range'), '100-200');
 
 # --- full rescan with the setting off ---
 reset_all(enabled => 0, saved => '100-200', now => [300, 400]);
